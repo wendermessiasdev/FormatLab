@@ -52,7 +52,7 @@ EXTENSOES_VIDEO = ["avi", "mkv", "mov", "wmv", "flv", "webm", "mp4", "mpeg4"]
 
 @lru_cache(maxsize=1)
 def circuito_base64():
-    return base64.b64encode((PASTA_PROJETO / "web" / "loader-circuito.svg").read_bytes()).decode("ascii")
+    return base64.b64encode((PASTA_PROJETO / "web" / "loader-circuito.gif").read_bytes()).decode("ascii")
 
 
 @contextmanager
@@ -62,7 +62,7 @@ def carregando(mensagem):
     area.markdown(
         f"""<div role="status" aria-live="polite" style="background:#121212;border:1px solid #30343b;
         border-radius:14px;padding:16px;text-align:center;margin:8px 0;color:#e5e9f0;">
-        <img src="data:image/svg+xml;base64,{circuito_base64()}" alt="" style="display:block;width:100%;max-width:420px;height:auto;margin:auto;">
+        <img src="data:image/gif;base64,{circuito_base64()}" alt="" style="display:block;width:100%;max-width:420px;height:auto;margin:auto;">
         <div style="font-size:0.95rem;">{html.escape(mensagem)}</div></div>""",
         unsafe_allow_html=True,
     )

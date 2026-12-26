@@ -7,32 +7,30 @@
     <linearGradient id="pin" x2="1" y2="0">
       <stop stop-color="#555"/><stop offset=".5" stop-color="#bbb"/><stop offset="1" stop-color="#555"/>
     </linearGradient>
+    <filter id="glow" x="-150%" y="-150%" width="400%" height="400%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
     <style>
-      .trace { fill: none; stroke: #41444b; stroke-width: 2; }
-      .flow { fill: none; stroke-width: 2.5; stroke-dasharray: 40 400; stroke-dashoffset: 440; animation: flow 3s cubic-bezier(.5,0,.9,1) infinite; }
-      .blue { stroke: #00ccff; color: #00ccff; }
-      .purple { stroke: #9900ff; color: #9900ff; }
-      .yellow { stroke: #ffea00; color: #ffea00; }
-      .green { stroke: #00ff55; color: #00ff55; }
-      .red { stroke: #ff3300; color: #ff3300; }
-      .flow { filter: drop-shadow(0 0 5px currentColor); }
-      @keyframes flow { to { stroke-dashoffset: 0; } }
-      @media (prefers-reduced-motion: reduce) { .flow { animation: none; stroke-dashoffset: 0; } }
+      @media (prefers-reduced-motion: reduce) { .signals { display: none; } }
     </style>
-    <path id="a" d="M100 100 H200 V210 H326"/><path id="b" d="M80 180 H180 V230 H326"/>
-    <path id="c" d="M60 260 H150 V250 H326"/><path id="d" d="M100 350 H200 V270 H326"/>
-    <path id="e" d="M700 90 H560 V210 H474"/><path id="f" d="M740 160 H580 V230 H474"/>
-    <path id="g" d="M720 250 H590 V250 H474"/><path id="h" d="M680 340 H570 V270 H474"/>
   </defs>
-  <g class="trace">
-    <use href="#a"/><use href="#b"/><use href="#c"/><use href="#d"/>
-    <use href="#e"/><use href="#f"/><use href="#g"/><use href="#h"/>
+  <g fill="none" stroke="#41444b" stroke-width="2">
+    <path d="M100 100 H200 V210 H326"/><path d="M80 180 H180 V230 H326"/>
+    <path d="M60 260 H150 V250 H326"/><path d="M100 350 H200 V270 H326"/>
+    <path d="M700 90 H560 V210 H474"/><path d="M740 160 H580 V230 H474"/>
+    <path d="M720 250 H590 V250 H474"/><path d="M680 340 H570 V270 H474"/>
   </g>
-  <g>
-    <use href="#a" class="flow purple"/><use href="#b" class="flow blue"/>
-    <use href="#c" class="flow yellow"/><use href="#d" class="flow green"/>
-    <use href="#e" class="flow blue"/><use href="#f" class="flow green"/>
-    <use href="#g" class="flow red"/><use href="#h" class="flow yellow"/>
+  <!-- SMIL anima diretamente cada sinal, inclusive quando o SVG é usado como imagem. -->
+  <g class="signals" filter="url(#glow)">
+    <circle r="4" fill="#b14aff"><animateMotion dur="2.4s" repeatCount="indefinite" path="M100 100 H200 V210 H326"/></circle>
+    <circle r="4" fill="#00ccff"><animateMotion dur="2.1s" begin="-0.5s" repeatCount="indefinite" path="M80 180 H180 V230 H326"/></circle>
+    <circle r="4" fill="#ffea00"><animateMotion dur="1.8s" begin="-1s" repeatCount="indefinite" path="M60 260 H150 V250 H326"/></circle>
+    <circle r="4" fill="#00ff55"><animateMotion dur="2.5s" begin="-0.8s" repeatCount="indefinite" path="M100 350 H200 V270 H326"/></circle>
+    <circle r="4" fill="#00ccff"><animateMotion dur="2.2s" begin="-1.2s" repeatCount="indefinite" path="M700 90 H560 V210 H474"/></circle>
+    <circle r="4" fill="#00ff55"><animateMotion dur="2.6s" begin="-0.4s" repeatCount="indefinite" path="M740 160 H580 V230 H474"/></circle>
+    <circle r="4" fill="#ff3300"><animateMotion dur="1.9s" begin="-0.9s" repeatCount="indefinite" path="M720 250 H590 V250 H474"/></circle>
+    <circle r="4" fill="#ffea00"><animateMotion dur="2.3s" begin="-1.5s" repeatCount="indefinite" path="M680 340 H570 V270 H474"/></circle>
   </g>
   <g fill="#090b0e" stroke="#454850" stroke-width="1">
     <circle cx="100" cy="100" r="5"/><circle cx="80" cy="180" r="5"/>
