@@ -1,4 +1,4 @@
-"""Conversão local de imagens e lotes ZIP para o Check Extensions Pro."""
+"""Conversão local de imagens e lotes ZIP para o FormatLab."""
 
 import io
 import os

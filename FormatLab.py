@@ -19,7 +19,7 @@ from conversao_imagens import (
     PERFIS, converter_bytes, detectar_formato_imagem, processar_lote,
 )
 
-st.set_page_config(page_title="Multi-Tool Pro Ultra", page_icon="🛠️", layout="wide")
+st.set_page_config(page_title="FormatLab", page_icon="🛠️", layout="wide")
 st.markdown(
     """
     <style>
@@ -119,7 +119,7 @@ def nome_unico_zip(nome, nomes_usados):
 
 def caminho_temporario(sufixo):
     arquivo = tempfile.NamedTemporaryFile(
-        prefix="check_extensions_", suffix=sufixo, dir=DIR_TEMP, delete=False
+        prefix="formatlab_", suffix=sufixo, dir=DIR_TEMP, delete=False
     )
     arquivo.close()
     return arquivo.name
@@ -571,7 +571,7 @@ def aba_quadros():
                 st.error(f"❌ Erro no processamento: {erro}")
 
 
-st.title("🛠️ Check Extensions Pro")
+st.title("🛠️ FormatLab")
 aba_imagens_ui, aba_renomear_ui, aba_videos_ui, aba_quadros_ui = st.tabs(
     ["🖼️ Imagens", "🏷️ Renomear Imagens", "🎬 Vídeos para MP4", "📸 Extrair Quadros"],
     on_change="rerun",

@@ -1,4 +1,4 @@
-# Check Extensions Pro
+# FormatLab
 
 Aplicativo Streamlit para conversão de imagens, criação de PDF, conversão de vídeos para MP4 e extração de quadros de GIFs e vídeos.
 
@@ -28,8 +28,10 @@ Na pasta do projeto, crie e ative um ambiente virtual e execute:
 
 ```bash
 python -m pip install -r requirements.txt
-streamlit run Check_Extensions_Pro.py
+python -m streamlit run FormatLab.py
 ```
+
+No Streamlit Community Cloud, selecione `FormatLab.py` como arquivo principal na implantação.
 
 O limite padrão do Streamlit é de 200 MB por arquivo. Para alterá-lo, ajuste `server.maxUploadSize` em `.streamlit/config.toml`; o limite efetivo também depende da memória e das restrições do serviço onde o app estiver hospedado.
 

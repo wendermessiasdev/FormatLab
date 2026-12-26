@@ -25,7 +25,7 @@ class FluxoImagensTest(unittest.TestCase):
             "upload_imagens_0": [UploadSimulado(i) for i in range(30)],
             "upload_imagens_1": [UploadSimulado(50)],
         }
-        app = str(Path(__file__).with_name("Check_Extensions_Pro.py"))
+        app = str(Path(__file__).with_name("FormatLab.py"))
         with patch("streamlit.file_uploader", side_effect=lambda *args, **kwargs: lotes.get(kwargs.get("key"), [])):
             tela = AppTest.from_file(app).run(timeout=60)
             self.assertFalse(tela.exception)
