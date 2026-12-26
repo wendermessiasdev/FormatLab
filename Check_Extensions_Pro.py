@@ -1,9 +1,13 @@
 import base64
+import html
 import io
 import math
 import os
 import re
 import tempfile
+import time
+from contextlib import contextmanager
+from functools import lru_cache
 from pathlib import Path
 
 import imageio
@@ -11,6 +15,9 @@ import pyzipper
 import streamlit as st
 from moviepy.video.io.VideoFileClip import VideoFileClip
 from PIL import Image, ImageOps, UnidentifiedImageError
+from conversao_imagens import (
+    PERFIS, converter_bytes, detectar_formato_imagem, processar_lote,
+)
 
 st.set_page_config(page_title="Multi-Tool Pro Ultra", page_icon="🛠️", layout="wide")
 st.markdown(
@@ -38,10 +45,31 @@ FORMATOS_SAIDA = {
     "WebP": ("WEBP", "webp"),
     "BMP": ("BMP", "bmp"),
     "TIFF": ("TIFF", "tiff"),
-    "GIF": ("GIF", "gif"),
     "PDF (documento)": ("PDF", "pdf"),
 }
 EXTENSOES_VIDEO = ["avi", "mkv", "mov", "wmv", "flv", "webm", "mp4", "mpeg4"]
+
+
+@lru_cache(maxsize=1)
+def circuito_base64():
+    return base64.b64encode((PASTA_PROJETO / "web" / "loader-circuito.svg").read_bytes()).decode("ascii")
+
+
+@contextmanager
+def carregando(mensagem):
+    """Exibe o circuito enquanto a operação está em execução."""
+    area = st.empty()
+    area.markdown(
+        f"""<div role="status" aria-live="polite" style="background:#121212;border:1px solid #30343b;
+        border-radius:14px;padding:16px;text-align:center;margin:8px 0;color:#e5e9f0;">
+        <img src="data:image/svg+xml;base64,{circuito_base64()}" alt="" style="display:block;width:100%;max-width:420px;height:auto;margin:auto;">
+        <div style="font-size:0.95rem;">{html.escape(mensagem)}</div></div>""",
+        unsafe_allow_html=True,
+    )
+    try:
+        yield
+    finally:
+        area.empty()
 
 
 def nome_seguro(nome, fallback="arquivo"):
@@ -119,22 +147,7 @@ def remover_temporarios(*caminhos):
                 st.warning("Não foi possível remover um arquivo temporário; verifique a pasta temporária do sistema.")
 
 
-def imagem_valida(arquivo_bytes):
-    try:
-        arquivo_bytes.seek(0)
-        with Image.open(arquivo_bytes) as img:
-            img.verify()
-        arquivo_bytes.seek(0)
-        return True
-    except (UnidentifiedImageError, OSError, ValueError):
-        arquivo_bytes.seek(0)
-        return False
-
-
 def abrir_imagem_corrigida(arquivo):
-    arquivo.seek(0)
-    if not imagem_valida(arquivo):
-        raise ValueError(f"O arquivo '{nome_seguro(arquivo.name)}' não é uma imagem válida ou está danificado.")
     arquivo.seek(0)
     try:
         with Image.open(arquivo) as imagem:
@@ -160,75 +173,44 @@ def imagem_para_rgb(imagem):
     return imagem.convert("RGB")
 
 
-def converter_imagem(arquivo, formato_saida):
-    formato_origem, dpi, _, imagem = abrir_imagem_corrigida(arquivo)
-    if formato_origem == formato_saida:
-        arquivo.seek(0)
-        dados = arquivo.read()
-        imagem.close()
-        return dados
-
-    buffer_img = io.BytesIO()
-    imagem_convertida = imagem
-    try:
-        opcoes = {"dpi": dpi if dpi else (72, 72)}
-        if formato_saida in ("JPEG", "BMP"):
-            imagem_convertida = imagem_para_rgb(imagem)
-        if formato_saida == "JPEG":
-            opcoes.update(quality=100, subsampling=0, optimize=True)
-        elif formato_saida == "WEBP":
-            opcoes.update(quality=100, lossless=True, method=6)
-        imagem_convertida.save(buffer_img, format=formato_saida, **opcoes)
-    finally:
-        if imagem_convertida is not imagem:
-            imagem_convertida.close()
-        imagem.close()
-    return buffer_img.getvalue()
+def converter_imagem(arquivo, formato_saida, perfil="Equilibrado"):
+    return converter_bytes(arquivo.getvalue(), arquivo.name, formato_saida, perfil)
 
 
-def detectar_formato_imagem(arquivo):
-    formato, _, quadros, imagem = abrir_imagem_corrigida(arquivo)
-    imagem.close()
-    return formato, quadros
+def processar_zip_imagens(arquivos, senha, formato_saida, extensao_saida, perfil):
+    inicio = time.monotonic()
+    barra = st.progress(0, text="Preparando o lote de imagens…")
+
+    def atualizar(concluidas, total):
+        decorrido = time.monotonic() - inicio
+        restante = decorrido / concluidas * (total - concluidas)
+        estimativa = f" · restante estimado {formatar_duracao(restante)}" if concluidas < total else ""
+        barra.progress(concluidas / total, text=f"{concluidas} de {total} imagens{estimativa}")
+
+    return processar_lote(arquivos, senha, formato_saida, extensao_saida, perfil, atualizar)
 
 
-def processar_zip_imagens(arquivos_carregados, senha, formato_saida, extensao_saida):
-    buffer_zip = io.BytesIO()
-    total = len(arquivos_carregados)
-    barra = st.progress(0)
-    nomes_usados = set()
-    processadas = 0
-    with pyzipper.AESZipFile(
-        buffer_zip,
-        "w",
-        compression=pyzipper.ZIP_DEFLATED,
-        encryption=pyzipper.WZ_AES,
-    ) as zipf:
-        zipf.setpassword(senha.encode("utf-8"))
-        for i, arquivo in enumerate(arquivos_carregados):
-            dados_imagem = converter_imagem(arquivo, formato_saida)
-            base = os.path.splitext(nome_seguro(arquivo.name))[0] + f".{extensao_saida}"
-            zipf.writestr(nome_unico_zip(base, nomes_usados), dados_imagem)
-            processadas += 1
-            barra.progress((i + 1) / total)
-    if not processadas:
-        raise ValueError("Nenhuma imagem válida foi encontrada para colocar no ZIP.")
-    return buffer_zip.getvalue()
+def formatar_duracao(segundos):
+    segundos = max(0, math.ceil(segundos))
+    minutos, segundos = divmod(segundos, 60)
+    return f"{minutos} min {segundos:02d} s" if minutos else f"{segundos} s"
 
 
-def processar_pdf(arquivos_carregados):
+def processar_pdf(arquivos_carregados, progresso=None):
     lista_imagens = []
-    for arquivo in arquivos_carregados:
-        if imagem_valida(arquivo):
-            _, _, _, imagem = abrir_imagem_corrigida(arquivo)
-            lista_imagens.append(imagem_para_rgb(imagem))
-            imagem.close()
-    if not lista_imagens:
-        raise ValueError("Nenhuma imagem válida foi encontrada para criar o PDF.")
-
-    buffer_pdf = io.BytesIO()
-    primeira, *demais = lista_imagens
     try:
+        for indice, arquivo in enumerate(arquivos_carregados, 1):
+            _, _, _, imagem = abrir_imagem_corrigida(arquivo)
+            try:
+                lista_imagens.append(imagem_para_rgb(imagem))
+            finally:
+                imagem.close()
+            if progresso:
+                progresso(indice, len(arquivos_carregados))
+        if not lista_imagens:
+            raise ValueError("Nenhuma imagem válida foi encontrada para criar o PDF.")
+        buffer_pdf = io.BytesIO()
+        primeira, *demais = lista_imagens
         primeira.save(
             buffer_pdf,
             format="PDF",
@@ -351,6 +333,17 @@ def gerar_zip_quadros(quadros, senha, nome_base="quadro"):
     return buffer_zip.getvalue()
 
 
+def limpar_lote_imagens():
+    """Descarta o lote da sessão e recria o seletor de arquivos vazio."""
+    versao = st.session_state.get("versao_upload_imagens", 0)
+    st.session_state.pop(f"upload_imagens_{versao}", None)
+    st.session_state["versao_upload_imagens"] = versao + 1
+    st.session_state.pop("resultado_imagens", None)
+    st.session_state.pop("assinatura_lote_imagens", None)
+    st.session_state.pop("nome_img", None)
+    st.session_state.pop("senha_img", None)
+
+
 def aba_imagens():
     st.title("🖼️ Conversor de Imagens")
     st.markdown("Envie imagens, confira o formato detectado e escolha para qual formato deseja converter.")
@@ -358,8 +351,14 @@ def aba_imagens():
         "Arraste suas imagens aqui",
         type=FORMATOS_IMAGEM,
         accept_multiple_files=True,
-        key="upload_imagens",
+        key=f"upload_imagens_{st.session_state.get('versao_upload_imagens', 0)}",
     )
+    assinatura = tuple((a.file_id, a.name, a.size) for a in arquivos)
+    if assinatura != st.session_state.get("assinatura_lote_imagens"):
+        st.session_state.pop("resultado_imagens", None)
+        st.session_state["assinatura_lote_imagens"] = assinatura
+    st.button("🧹 Limpar lote de imagens", on_click=limpar_lote_imagens,
+              disabled=not arquivos, key="limpar_img")
     if arquivos:
         qtd = len(arquivos)
         formatos_detectados = []
@@ -385,6 +384,10 @@ def aba_imagens():
                 key="formato_saida",
             )
             tipo_saida, extensao_saida = FORMATOS_SAIDA[formato_saida]
+            perfil = "Equilibrado"
+            if tipo_saida != "PDF":
+                perfil = st.selectbox("Perfil de conversão", list(PERFIS), index=1, key="perfil_img")
+                st.caption("Rápido e Equilibrado usam JPEG e WebP com perdas. Máxima qualidade usa WebP sem perdas e pode demorar mais. Arquivos já no formato escolhido são preservados.")
             if any(numero_quadros > 1 for _, numero_quadros in formatos_detectados):
                 st.warning("Arquivos animados ou com várias páginas serão convertidos usando apenas o primeiro quadro/página. Se mantiver o mesmo formato, o arquivo original será preservado.")
             if qtd > 1 and tipo_saida != "PDF":
@@ -408,39 +411,52 @@ def aba_imagens():
                 f"Formato de origem: {origem_resumida}\n"
                 f"Formato de saída: {formato_saida}"
             )
+        if qtd > 10:
+            st.caption(f"Lote com {qtd} imagens. Durante o processamento, a barra mostrará uma estimativa do tempo restante.")
         if st.button("🚀 Iniciar Processamento de Imagens", disabled=bloquear, key="btn_img"):
+            st.session_state.pop("resultado_imagens", None)
             try:
-                with st.spinner("Processando imagens..."):
+                inicio = time.monotonic()
+                with carregando("Processando imagens…"):
                     if tipo_saida == "PDF":
-                        dados = processar_pdf(arquivos)
-                        st.download_button(
-                            "📥 Baixar PDF", dados, f"{nome_seguro(nome_final)}.pdf",
-                            "application/pdf", key="dl_pdf",
-                        )
+                        barra_pdf = st.progress(0, text="Preparando imagens para o PDF…")
+
+                        def atualizar_pdf(concluidas, total):
+                            decorrido = time.monotonic() - inicio
+                            restante = decorrido / concluidas * (total - concluidas)
+                            texto = (f" · preparação restante estimada {formatar_duracao(restante)}"
+                                     if concluidas < total else " · gerando PDF")
+                            barra_pdf.progress(concluidas / total, text=f"{concluidas} de {total} imagens{texto}")
+
+                        dados = processar_pdf(arquivos, atualizar_pdf)
+                        barra_pdf.progress(1.0, text="PDF concluído")
+                        resultado = ("📥 Baixar PDF", dados, f"{nome_seguro(nome_final)}.pdf", "application/pdf")
                     elif qtd == 1:
                         origem, _, = formatos_detectados[0]
-                        dados = converter_imagem(arquivos[0], tipo_saida)
+                        dados = converter_imagem(arquivos[0], tipo_saida, perfil)
                         if origem == tipo_saida:
                             st.info(
                                 "O arquivo já está nesse formato; mantive o original sem recomprimir."
                             )
-                        st.download_button(
-                            f"📥 Baixar {formato_saida}", dados,
-                            f"{nome_seguro(nome_final)}.{extensao_saida}",
-                            "image/jpeg" if tipo_saida == "JPEG" else f"image/{extensao_saida}",
-                            key="dl_imagem_convertida",
-                        )
+                        resultado = (f"📥 Baixar {formato_saida}", dados,
+                                     f"{nome_seguro(nome_final)}.{extensao_saida}",
+                                     "image/jpeg" if tipo_saida == "JPEG" else f"image/{extensao_saida}")
                     else:
-                        dados = processar_zip_imagens(arquivos, senha, tipo_saida, extensao_saida)
-                        st.download_button(
-                            f"📥 Baixar ZIP com arquivos {formato_saida}", dados,
-                            f"{nome_seguro(nome_final)}.zip",
-                            "application/zip", key="dl_zip_img",
-                        )
+                        dados = processar_zip_imagens(arquivos, senha, tipo_saida, extensao_saida, perfil)
+                        resultado = (f"📥 Baixar ZIP com arquivos {formato_saida}", dados,
+                                     f"{nome_seguro(nome_final)}.zip", "application/zip")
+                st.session_state["resultado_imagens"] = (
+                    resultado, formatar_duracao(time.monotonic() - inicio)
+                )
             except (ValueError, OSError, UnidentifiedImageError) as erro:
                 st.error(str(erro))
             except Exception as erro:
                 st.error(f"Falha ao processar as imagens: {erro}")
+        if "resultado_imagens" in st.session_state:
+            resultado, duracao = st.session_state["resultado_imagens"]
+            rotulo, dados, nome, mime = resultado
+            st.success(f"Processamento concluído em {duracao}.")
+            st.download_button(rotulo, dados, nome, mime, key="dl_resultado_img", on_click="ignore")
 
 
 def aba_renomear_imagens():
@@ -476,7 +492,7 @@ def aba_videos():
             nome_final_vid = st.text_input("Nome do arquivo final", value=nome_sugerido, key="nome_vid")
         if st.button("🚀 Iniciar Conversão de Vídeos", disabled=bloquear_vid, key="btn_vid"):
             try:
-                with st.spinner("Processando vídeos... Arquivos grandes podem levar tempo."):
+                with carregando("Processando vídeos. Arquivos grandes podem levar tempo…"):
                     if qtd == 1:
                         dados = processar_video_unico(arquivos_vid[0])
                         st.success("✅ Conversão concluída!")
@@ -529,7 +545,7 @@ def aba_quadros():
             )
         if st.button("🚀 Extrair Quadros", disabled=bloquear_q, key="btn_quadro"):
             try:
-                with st.spinner("Extraindo quadros..."):
+                with carregando("Extraindo quadros…"):
                     if "GIF" in tipo_arquivo:
                         quadros = extrair_quadros_gif(arquivo, intervalo)
                     else:

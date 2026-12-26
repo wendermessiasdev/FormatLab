@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="40 65 720 310" role="img" aria-label="Circuito animado">
+  <!-- Adaptado de Circuit Board Loader Animation, Vosoone, MIT. Ver LOADER-LICENSE.txt. -->
+  <defs>
+    <linearGradient id="chip" x2="0" y2="1">
+      <stop stop-color="#30343b"/><stop offset="1" stop-color="#101217"/>
+    </linearGradient>
+    <linearGradient id="pin" x2="1" y2="0">
+      <stop stop-color="#555"/><stop offset=".5" stop-color="#bbb"/><stop offset="1" stop-color="#555"/>
+    </linearGradient>
+    <style>
+      .trace { fill: none; stroke: #41444b; stroke-width: 2; }
+      .flow { fill: none; stroke-width: 2.5; stroke-dasharray: 40 400; stroke-dashoffset: 440; animation: flow 3s cubic-bezier(.5,0,.9,1) infinite; }
+      .blue { stroke: #00ccff; color: #00ccff; }
+      .purple { stroke: #9900ff; color: #9900ff; }
+      .yellow { stroke: #ffea00; color: #ffea00; }
+      .green { stroke: #00ff55; color: #00ff55; }
+      .red { stroke: #ff3300; color: #ff3300; }
+      .flow { filter: drop-shadow(0 0 5px currentColor); }
+      @keyframes flow { to { stroke-dashoffset: 0; } }
+      @media (prefers-reduced-motion: reduce) { .flow { animation: none; stroke-dashoffset: 0; } }
+    </style>
+    <path id="a" d="M100 100 H200 V210 H326"/><path id="b" d="M80 180 H180 V230 H326"/>
+    <path id="c" d="M60 260 H150 V250 H326"/><path id="d" d="M100 350 H200 V270 H326"/>
+    <path id="e" d="M700 90 H560 V210 H474"/><path id="f" d="M740 160 H580 V230 H474"/>
+    <path id="g" d="M720 250 H590 V250 H474"/><path id="h" d="M680 340 H570 V270 H474"/>
+  </defs>
+  <g class="trace">
+    <use href="#a"/><use href="#b"/><use href="#c"/><use href="#d"/>
+    <use href="#e"/><use href="#f"/><use href="#g"/><use href="#h"/>
+  </g>
+  <g>
+    <use href="#a" class="flow purple"/><use href="#b" class="flow blue"/>
+    <use href="#c" class="flow yellow"/><use href="#d" class="flow green"/>
+    <use href="#e" class="flow blue"/><use href="#f" class="flow green"/>
+    <use href="#g" class="flow red"/><use href="#h" class="flow yellow"/>
+  </g>
+  <g fill="#090b0e" stroke="#454850" stroke-width="1">
+    <circle cx="100" cy="100" r="5"/><circle cx="80" cy="180" r="5"/>
+    <circle cx="60" cy="260" r="5"/><circle cx="100" cy="350" r="5"/>
+    <circle cx="700" cy="90" r="5"/><circle cx="740" cy="160" r="5"/>
+    <circle cx="720" cy="250" r="5"/><circle cx="680" cy="340" r="5"/>
+  </g>
+  <rect x="330" y="190" width="140" height="100" rx="20" fill="url(#chip)" stroke="#24272d" stroke-width="3"/>
+  <g fill="url(#pin)">
+    <rect x="322" y="205" width="8" height="10" rx="2"/><rect x="470" y="205" width="8" height="10" rx="2"/>
+    <rect x="322" y="225" width="8" height="10" rx="2"/><rect x="470" y="225" width="8" height="10" rx="2"/>
+    <rect x="322" y="245" width="8" height="10" rx="2"/><rect x="470" y="245" width="8" height="10" rx="2"/>
+    <rect x="322" y="265" width="8" height="10" rx="2"/><rect x="470" y="265" width="8" height="10" rx="2"/>
+  </g>
+  <text x="400" y="242" fill="#e5e9f0" font-family="Arial, sans-serif" font-size="17" text-anchor="middle" dominant-baseline="middle">Processando</text>
+</svg>

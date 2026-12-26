@@ -4,9 +4,10 @@ Aplicativo Streamlit para conversão de imagens, criação de PDF, conversão de
 
 ## Recursos
 
-- Identifica o formato real de cada imagem enviada e permite escolher JPG/JPEG, PNG, WebP, BMP, TIFF, GIF ou PDF como saída.
+- Identifica o formato real de cada imagem enviada e permite escolher JPG/JPEG, PNG, WebP, BMP, TIFF ou PDF como saída.
 - Converte PNG, JPG/JPEG, WebP, BMP, TIFF e GIF; arquivos que já estão no formato de destino são preservados sem recompressão.
 - Em lotes, entrega um ZIP protegido por senha com todos os arquivos no formato escolhido.
+- O botão **Limpar lote de imagens** remove os uploads e o resultado da sessão para receber um novo lote. Arquivos já baixados no dispositivo permanecem intactos. GIF é aceito como entrada e não é oferecido como saída.
 - Reúne várias imagens em um PDF, corrigindo a orientação indicada pelos metadados EXIF.
 - Renomeia várias imagens no próprio navegador, mostra a prévia dos nomes com sequência fixa de três dígitos e preserva a extensão original; os arquivos não são enviados ao Streamlit e o lote é baixado em ZIP AES-256 protegido por senha.
 - Cria ZIPs AES criptografados para lotes de conversão de imagens, vídeos ou quadros processados no servidor. A senha é necessária para esses lotes.
@@ -34,11 +35,21 @@ O limite padrão do Streamlit é de 200 MB por arquivo. Para alterá-lo, ajuste 
 
 ## Observações de qualidade
 
-- A conversão para JPG usa qualidade 100 e subsampling 4:4:4, mas JPEG continua sendo um formato com perdas.
-- As conversões para WebP usam codificação sem perdas. Ao converter uma imagem com transparência para JPG ou BMP, o fundo transparente vira branco.
+- Na aba Imagens, escolha o perfil Rápido, Equilibrado (padrão) ou Máxima qualidade. Rápido e Equilibrado usam JPEG e WebP com perdas. Máxima qualidade usa JPEG 100 com 4:4:4 e WebP sem perdas. PNG permanece sem perdas em todos os perfis.
+- Ao converter uma imagem com transparência para JPG ou BMP, o fundo transparente vira branco.
 - GIFs animados e imagens com várias páginas são reduzidos ao primeiro quadro/página ao converter para outro formato ou para PDF; manter o mesmo formato preserva o arquivo original.
 - A orientação EXIF é aplicada quando uma imagem é convertida ou inserida no PDF. Arquivos JPEG que já são válidos são preservados como estão.
 - HEIC não é oferecido porque não há decodificador HEIC configurado neste projeto.
 - Vídeos podem precisar de bastante memória, espaço temporário e tempo de processamento. Arquivos muito grandes podem exceder os recursos do ambiente.
 
 Assinatura visual usada no rodapé da área principal: `assinatura padrao/assinatura-messias-dev.svg` (sem painel de fundo).
+
+## Tempo de conversão
+
+A prévia lê os cabeçalhos das imagens. A conversão de lotes usa até quatro tarefas simultâneas, conforme os núcleos disponíveis. O ZIP mantém a proteção AES e evita recomprimir formatos já compactados.
+
+Para lotes acima de 10 imagens, a interface avisa sobre a estimativa. Durante a conversão, a barra calcula o tempo restante a partir das imagens concluídas. A estimativa varia com a resolução, o formato, o perfil e os recursos do servidor. O tempo de upload é separado e depende da conexão. Não há prazo fixo ou cancelamento automático.
+
+O projeto continua em Python com Streamlit. O Pillow utiliza bibliotecas nativas para os principais codecs. Trocar a linguagem da interface, por si só, não elimina o custo de codificação. Para uso com muitos arquivos simultâneos, meça primeiro o servidor e considere uma fila de trabalhos com limites de memória.
+
+Para verificar a conversão e medir um lote sintético localmente, execute `python -m unittest -v test_conversao_imagens` e `python benchmark_imagens.py`. O benchmark compara WebP sem perdas sequencial com WebP equilibrado e ZIP AES. Os resultados têm qualidade de saída diferente e não substituem uma medição com suas fotos.
