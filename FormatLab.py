@@ -18,8 +18,13 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 from conversao_imagens import (
     PERFIS, converter_bytes, detectar_formato_imagem, processar_lote,
 )
+from compressao_video import (
+    FORMATOS as FORMATOS_COMPRESSAO, QUALIDADES, RESOLUCOES,
+    analisar_video, comprimir_video, planejar,
+)
 
-st.set_page_config(page_title="FormatLab", page_icon="🛠️", layout="wide")
+FAVICON = Path(__file__).resolve().parent / "web" / "favicon.svg"
+st.set_page_config(page_title="FormatLab", page_icon=FAVICON, layout="wide")
 st.markdown(
     """
     <style>
@@ -463,8 +468,7 @@ def aba_renomear_imagens():
     st.components.v1.html(carregar_renomeador_imagens(), height=780, scrolling=True)
 
 
-def aba_videos():
-    st.title("🎬 Conversor de Vídeos para MP4")
+def aba_converter_videos():
     st.markdown("Converta vídeos para MP4 com vídeo H.264 e áudio AAC.")
     arquivos_vid = st.file_uploader(
         "Arraste seus vídeos aqui",
@@ -508,6 +512,109 @@ def aba_videos():
                         )
             except Exception as erro:
                 st.error(f"❌ Falha ao converter os vídeos: {erro}")
+
+
+def formatar_bytes(tamanho):
+    for unidade in ("B", "KB", "MB", "GB"):
+        if tamanho < 1024 or unidade == "GB":
+            return f"{tamanho:.1f} {unidade}".replace(".", ",")
+        tamanho /= 1024
+
+
+def aba_comprimir_videos():
+    st.markdown("Reduza o tamanho de vídeos com opções de formato, qualidade e resolução.")
+    arquivos = st.file_uploader("Envie os vídeos para comprimir", type=EXTENSOES_VIDEO,
+                                accept_multiple_files=True, key="upload_compressao_video")
+    if not arquivos:
+        st.session_state.pop("resultado_compressao_video", None)
+        st.session_state.pop("metadados_compressao_video", None)
+        return
+
+    ids = tuple((a.file_id, a.name, a.size) for a in arquivos)
+    cache = st.session_state.get("metadados_compressao_video", {})
+    cache = {a.file_id: cache[a.file_id] for a in arquivos if a.file_id in cache}
+    try:
+        with st.spinner("Analisando duração e resolução…"):
+            for arquivo in arquivos:
+                if arquivo.file_id not in cache:
+                    cache[arquivo.file_id] = analisar_video(arquivo)
+    except (ValueError, OSError, TimeoutError) as erro:
+        st.error(f"Falha ao analisar o vídeo: {erro}")
+        return
+    except Exception as erro:
+        st.error(f"Falha ao analisar o vídeo: {erro}")
+        return
+    st.session_state["metadados_compressao_video"] = cache
+
+    formato = st.selectbox("Formato de saída", list(FORMATOS_COMPRESSAO), key="formato_compressao")
+    qualidade = st.selectbox("Qualidade", list(QUALIDADES), index=1, key="qualidade_compressao")
+    resolucao = st.selectbox("Resolução máxima", list(RESOLUCOES), key="resolucao_compressao")
+    st.caption("H.264 tem ampla compatibilidade. H.265 e VP9 podem reduzir mais o tamanho e levar mais tempo. A estimativa varia com o conteúdo.")
+    planos = [planejar(cache[a.file_id], formato, qualidade, resolucao) for a in arquivos]
+    original = sum(a.size for a in arquivos)
+    estimado = sum(p["estimativa"] for p in planos)
+    coluna1, coluna2 = st.columns(2)
+    coluna1.metric("Tamanho original", formatar_bytes(original))
+    coluna2.metric("Saída estimada", formatar_bytes(estimado))
+    if estimado >= original:
+        st.warning("A estimativa não indica redução para este lote. Experimente uma resolução menor.")
+    if len(arquivos) > 1:
+        st.caption("O lote será entregue em um ZIP protegido por senha.")
+        senha = st.text_input("Senha do ZIP", type="password", key="senha_compressao_video")
+    else:
+        senha = ""
+    assinatura = (ids, formato, qualidade, resolucao)
+    anterior = st.session_state.get("resultado_compressao_video")
+    if anterior and anterior[0] != assinatura:
+        st.session_state.pop("resultado_compressao_video", None)
+
+    if st.button("🚀 Comprimir vídeo" if len(arquivos) == 1 else "🚀 Comprimir vídeos",
+                 disabled=len(arquivos) > 1 and not senha, key="btn_comprimir_video"):
+        st.session_state.pop("resultado_compressao_video", None)
+        try:
+            extensao = FORMATOS_COMPRESSAO[formato][0]
+            with carregando("Comprimindo vídeos…"):
+                barra = st.progress(0, text="Preparando compressão…")
+                def comprimir(indice, arquivo):
+                    def atualizar(fracao):
+                        barra.progress((indice + fracao) / len(arquivos),
+                                       text=f"Vídeo {indice + 1} de {len(arquivos)} · {fracao:.0%}")
+                    return comprimir_video(arquivo, cache[arquivo.file_id], formato, qualidade, resolucao, atualizar)
+
+                if len(arquivos) == 1:
+                    dados = comprimir(0, arquivos[0])
+                    nome = os.path.splitext(nome_seguro(arquivos[0].name))[0] + "." + extensao
+                    mime = "video/webm" if extensao == "webm" else "video/mp4"
+                else:
+                    buffer = io.BytesIO()
+                    usados = set()
+                    with pyzipper.AESZipFile(buffer, "w", compression=pyzipper.ZIP_STORED,
+                                              encryption=pyzipper.WZ_AES) as zipf:
+                        zipf.setpassword(senha.encode("utf-8"))
+                        for indice, arquivo in enumerate(arquivos):
+                            video = comprimir(indice, arquivo)
+                            base = os.path.splitext(nome_seguro(arquivo.name))[0]
+                            zipf.writestr(nome_unico_zip(base + "." + extensao, usados), video)
+                    dados, nome, mime = buffer.getvalue(), "videos_comprimidos.zip", "application/zip"
+                barra.progress(1.0, text="Compressão concluída")
+            st.session_state["resultado_compressao_video"] = (assinatura, dados, nome, mime)
+        except Exception as erro:
+            st.error(f"Falha ao comprimir os vídeos: {erro}")
+    resultado = st.session_state.get("resultado_compressao_video")
+    if resultado and resultado[0] == assinatura:
+        _, dados, nome, mime = resultado
+        st.success(f"Compressão concluída · arquivo final {formatar_bytes(len(dados))}.")
+        st.download_button("📥 Baixar resultado", dados, nome, mime, key="dl_compressao_video", on_click="ignore")
+
+
+def aba_videos():
+    st.title("🎬 Vídeos")
+    modo = st.radio("Ferramenta de vídeo", ["Converter para MP4", "Comprimir vídeo"],
+                    horizontal=True, key="modo_ferramenta_video")
+    if modo == "Comprimir vídeo":
+        aba_comprimir_videos()
+    else:
+        aba_converter_videos()
 
 
 def aba_quadros():
@@ -573,7 +680,7 @@ def aba_quadros():
 
 st.title("🛠️ FormatLab")
 aba_imagens_ui, aba_renomear_ui, aba_videos_ui, aba_quadros_ui = st.tabs(
-    ["🖼️ Imagens", "🏷️ Renomear Imagens", "🎬 Vídeos para MP4", "📸 Extrair Quadros"],
+    ["🖼️ Imagens", "🏷️ Renomear Imagens", "🎬 Vídeos", "📸 Extrair Quadros"],
     on_change="rerun",
     key="ferramenta_ativa",
 )

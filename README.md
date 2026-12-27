@@ -1,5 +1,15 @@
 # FormatLab
 
+Versão 2.6.0
+
+## Compressão de vídeo
+
+Na aba **Vídeos**, selecione **Comprimir vídeo**. Escolha MP4 com H.264 ou H.265, ou WebM com VP9. Os níveis Alta, Equilibrada e Compacta ajustam a taxa de vídeo. A resolução máxima pode ser Original, 1080p, 720p ou 480p, sem ampliar vídeos menores.
+
+O tamanho mostrado antes da compressão é uma estimativa baseada na taxa de bits. O resultado pode variar conforme o conteúdo e o áudio. H.265 e VP9 podem levar mais tempo e ter compatibilidade diferente entre dispositivos. Lotes são entregues em ZIP protegido por senha.
+
+O FFmpeg é fornecido pelo pacote `imageio-ffmpeg`. Para testar a compressão, execute `python -m unittest -v test_compressao_video`.
+
 Aplicativo Streamlit para conversão de imagens, criação de PDF, conversão de vídeos para MP4 e extração de quadros de GIFs e vídeos.
 
 ## Recursos
