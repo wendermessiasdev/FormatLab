@@ -1,6 +1,6 @@
 # FormatLab
 
-Versão 2.6.0
+Versão 2.7.0
 
 ## Compressão de vídeo
 
