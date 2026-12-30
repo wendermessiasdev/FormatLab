@@ -1,6 +1,6 @@
 # FormatLab
 
-Versão 2.7.0
+Versão 2.8.0
 
 ## Compressão de vídeo
 
@@ -17,12 +17,14 @@ Aplicativo Streamlit para conversão de imagens, criação de PDF, conversão de
 - Identifica o formato real de cada imagem enviada e permite escolher JPG/JPEG, PNG, WebP, BMP, TIFF ou PDF como saída.
 - Converte PNG, JPG/JPEG, WebP, BMP, TIFF e GIF; arquivos que já estão no formato de destino são preservados sem recompressão.
 - Em lotes, entrega um ZIP protegido por senha com todos os arquivos no formato escolhido.
-- O botão **Limpar lote de imagens** remove os uploads e o resultado da sessão para receber um novo lote. Arquivos já baixados no dispositivo permanecem intactos. GIF é aceito como entrada e não é oferecido como saída.
+- O botão **Limpar lote** remove os uploads e o resultado da sessão para receber um novo lote. Está disponível em imagens, renomeação, conversão e compressão de vídeos e extração de quadros de GIFs e vídeos. Arquivos já baixados no dispositivo permanecem intactos. GIF é aceito como entrada e não é oferecido como saída na conversão de imagens.
+- Na conversão de imagens, a quantidade do lote permanece visível. Abra **Nomes e formatos das imagens** para consultar a lista; ela fica recolhida durante o processamento se estiver fechada.
 - Reúne várias imagens em um PDF, corrigindo a orientação indicada pelos metadados EXIF.
 - Renomeia várias imagens no próprio navegador, mostra a prévia dos nomes com sequência fixa de três dígitos e preserva a extensão original; os arquivos não são enviados ao Streamlit e o lote é baixado em ZIP AES-256 protegido por senha.
 - Cria ZIPs AES criptografados para lotes de conversão de imagens, vídeos ou quadros processados no servidor. A senha é necessária para esses lotes.
 - Converte vídeos para MP4 com vídeo H.264 e áudio AAC.
-- Extrai quadros de GIFs por intervalo de quadros e de vídeos por intervalo de segundos.
+- Extrai quadros de GIFs por intervalo de quadros e de vídeos por intervalo de segundos. Também permite escolher um quadro ou instante específico.
+- Salva quadros em PNG sem perdas adicionais ou JPG com qualidade 100 e sem subamostragem de cor. A nitidez leve é opcional e não recupera detalhes ausentes no vídeo original. PNGs podem ocupar mais espaço.
 - A aba de renomeação usa `web/vendor/zip.min.js` (zip.js 2.8.15) localmente no navegador. As outras ferramentas recebem seus arquivos na memória da sessão do Streamlit; vídeos também são escritos temporariamente no diretório temporário do sistema durante a conversão. Os arquivos temporários de vídeo são removidos ao final do processamento normal.
 
 ## Requisitos
@@ -48,6 +50,7 @@ O limite padrão do Streamlit é de 200 MB por arquivo. Para alterá-lo, ajuste 
 ## Observações de qualidade
 
 - Na aba Imagens, escolha o perfil Rápido, Equilibrado (padrão) ou Máxima qualidade. Rápido e Equilibrado usam JPEG e WebP com perdas. Máxima qualidade usa JPEG 100 com 4:4:4 e WebP sem perdas. PNG permanece sem perdas em todos os perfis.
+- Para saída WebP, **Aplicar nitidez leve ao WebP** realça bordas na resolução original. A opção recodifica WebPs existentes e pode aumentar o tempo de processamento.
 - Ao converter uma imagem com transparência para JPG ou BMP, o fundo transparente vira branco.
 - GIFs animados e imagens com várias páginas são reduzidos ao primeiro quadro/página ao converter para outro formato ou para PDF; manter o mesmo formato preserva o arquivo original.
 - A orientação EXIF é aplicada quando uma imagem é convertida ou inserida no PDF. Arquivos JPEG que já são válidos são preservados como estão.

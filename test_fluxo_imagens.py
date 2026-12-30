@@ -20,6 +20,28 @@ class UploadSimulado(io.BytesIO):
 
 
 class FluxoImagensTest(unittest.TestCase):
+    def test_lote_grande_oculta_nomes_ate_abrir(self):
+        arquivos = [UploadSimulado(i) for i in range(50)]
+        app = str(Path(__file__).with_name("FormatLab.py"))
+        with patch("streamlit.file_uploader", side_effect=lambda *a, **kw: arquivos if kw.get("key") == "upload_imagens_0" else []):
+            tela = AppTest.from_file(app).run(timeout=60)
+            self.assertFalse(tela.exception)
+            self.assertFalse(tela.dataframe)
+            self.assertTrue(any("Lote com 50 imagens" in item.value for item in tela.markdown))
+            self.assertFalse(any("foto_0.png" in item.value for item in tela.markdown))
+            tela.session_state["detalhes_lote_imagens"] = True
+            tela.run(timeout=60)
+            self.assertFalse(tela.exception)
+            self.assertEqual(len(tela.dataframe[0].value), 50)
+            tela.session_state["detalhes_lote_imagens"] = False
+            tela.run(timeout=60)
+            self.assertFalse(tela.dataframe)
+            tela.text_input(key="senha_img").set_value("senha").run(timeout=60)
+            tela.button(key="btn_img").click().run(timeout=60)
+            self.assertFalse(tela.exception)
+            self.assertIn("resultado_imagens", tela.session_state)
+            self.assertFalse(tela.dataframe)
+
     def test_converter_limpar_e_receber_novo_lote(self):
         lotes = {
             "upload_imagens_0": [UploadSimulado(i) for i in range(30)],

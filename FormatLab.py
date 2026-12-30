@@ -10,7 +10,6 @@ from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
-import imageio
 import pyzipper
 import streamlit as st
 from moviepy.video.io.VideoFileClip import VideoFileClip
@@ -22,6 +21,7 @@ from compressao_video import (
     FORMATOS as FORMATOS_COMPRESSAO, QUALIDADES, RESOLUCOES,
     analisar_video, comprimir_video, planejar,
 )
+from extracao_quadros import extrair_quadros_gif, extrair_quadros_video
 
 FAVICON = Path(__file__).resolve().parent / "web" / "favicon.svg"
 st.set_page_config(page_title="FormatLab", page_icon=FAVICON, layout="wide")
@@ -33,6 +33,32 @@ st.markdown(
       }
       div[data-testid="stTabs"] [data-baseweb="tab-highlight"] {
         background-color: #ad4af3 !important;
+      }
+      div[data-testid="stButton"], div[data-testid="stDownloadButton"] {
+        width: min(100%, 340px) !important;
+        max-width: 100%;
+      }
+      div[data-testid="stButton"] button, div[data-testid="stDownloadButton"] button {
+        width: 100% !important;
+        min-height: 44px;
+        border-radius: 10px;
+        padding: 0.55rem 0.9rem;
+        font-weight: 650;
+      }
+      div[data-testid="stButton"] button:focus-visible,
+      div[data-testid="stDownloadButton"] button:focus-visible {
+        outline: 2px solid #ad4af3 !important;
+        outline-offset: 2px;
+      }
+      button[data-testid="stBaseButton-primary"], button[kind="primary"] {
+        background: #8734c5 !important;
+        border-color: #8734c5 !important;
+        color: white !important;
+      }
+      button[data-testid="stBaseButton-primary"]:hover:not(:disabled),
+      button[kind="primary"]:hover:not(:disabled) {
+        background: #7429af !important;
+        border-color: #7429af !important;
       }
     </style>
     """,
@@ -178,11 +204,11 @@ def imagem_para_rgb(imagem):
     return imagem.convert("RGB")
 
 
-def converter_imagem(arquivo, formato_saida, perfil="Equilibrado"):
-    return converter_bytes(arquivo.getvalue(), arquivo.name, formato_saida, perfil)
+def converter_imagem(arquivo, formato_saida, perfil="Equilibrado", nitidez=False):
+    return converter_bytes(arquivo.getvalue(), arquivo.name, formato_saida, perfil, nitidez)
 
 
-def processar_zip_imagens(arquivos, senha, formato_saida, extensao_saida, perfil):
+def processar_zip_imagens(arquivos, senha, formato_saida, extensao_saida, perfil, nitidez=False):
     inicio = time.monotonic()
     barra = st.progress(0, text="Preparando o lote de imagens…")
 
@@ -192,7 +218,7 @@ def processar_zip_imagens(arquivos, senha, formato_saida, extensao_saida, perfil
         estimativa = f" · restante estimado {formatar_duracao(restante)}" if concluidas < total else ""
         barra.progress(concluidas / total, text=f"{concluidas} de {total} imagens{estimativa}")
 
-    return processar_lote(arquivos, senha, formato_saida, extensao_saida, perfil, atualizar)
+    return processar_lote(arquivos, senha, formato_saida, extensao_saida, perfil, atualizar, nitidez)
 
 
 def formatar_duracao(segundos):
@@ -279,63 +305,44 @@ def processar_zip_videos(videos_carregados, senha):
     return buffer_zip.getvalue()
 
 
-def extrair_quadros_gif(arquivo_gif, intervalo=1):
-    if intervalo < 1:
-        raise ValueError("O intervalo deve ser de pelo menos 1 quadro.")
-    quadros_jpg = []
-    arquivo_gif.seek(0)
-    leitor = imageio.get_reader(arquivo_gif, format="gif")
-    try:
-        for idx, quadro in enumerate(leitor):
-            if idx % intervalo != 0:
-                continue
-            imagem = Image.fromarray(quadro).convert("RGB")
-            buffer = io.BytesIO()
-            imagem.save(buffer, format="JPEG", quality=100, subsampling=0)
-            imagem.close()
-            quadros_jpg.append((idx, buffer.getvalue()))
-    finally:
-        leitor.close()
-    return quadros_jpg
-
-
-def extrair_quadros_video(arquivo_video, intervalo_segundos=1):
-    if intervalo_segundos < 1:
-        raise ValueError("O intervalo deve ser de pelo menos 1 segundo.")
-    quadros_jpg = []
-    extensao = os.path.splitext(nome_seguro(arquivo_video.name))[1].lower()
-    temp_vid = caminho_temporario(extensao or ".mp4")
-    try:
-        arquivo_video.seek(0)
-        with open(temp_vid, "wb") as destino:
-            destino.write(arquivo_video.getbuffer())
-        with VideoFileClip(temp_vid) as clip:
-            duracao = max(0.0, float(clip.duration or 0))
-            for t in range(0, math.ceil(duracao), intervalo_segundos):
-                quadro = clip.get_frame(t)
-                imagem = Image.fromarray(quadro).convert("RGB")
-                buffer = io.BytesIO()
-                imagem.save(buffer, format="JPEG", quality=100, subsampling=0)
-                imagem.close()
-                quadros_jpg.append((t, buffer.getvalue()))
-    finally:
-        remover_temporarios(temp_vid)
-    return quadros_jpg
-
-
-def gerar_zip_quadros(quadros, senha, nome_base="quadro"):
+def gerar_zip_quadros(quadros, senha, nome_base="quadro", formato="PNG"):
     buffer_zip = io.BytesIO()
     base_segura = os.path.splitext(nome_seguro(nome_base, "quadro"))[0]
     with pyzipper.AESZipFile(
         buffer_zip,
         "w",
-        compression=pyzipper.ZIP_DEFLATED,
+        compression=pyzipper.ZIP_STORED,
         encryption=pyzipper.WZ_AES,
     ) as zipf:
         zipf.setpassword(senha.encode("utf-8"))
         for idx, dados in quadros:
-            zipf.writestr(f"{base_segura}_{idx:04d}.jpg", dados)
+            zipf.writestr(f"{base_segura}_{idx:04d}.{formato.lower()}", dados)
     return buffer_zip.getvalue()
+
+
+def chave_upload_lote(base):
+    versao = st.session_state.get(f"versao_{base}", 0)
+    return f"{base}_{versao}" if versao else base
+
+
+def limpar_lote_upload(base, campos=()):
+    """Recria o seletor vazio e descarta resultados e campos do lote."""
+    versao = st.session_state.get(f"versao_{base}", 0)
+    st.session_state.pop(chave_upload_lote(base), None)
+    st.session_state[f"versao_{base}"] = versao + 1
+    for campo in campos:
+        st.session_state.pop(campo, None)
+
+
+def botao_limpar_lote(base, arquivos, campos=()):
+    st.button("🧹 Limpar lote", key=f"limpar_{base}", disabled=not arquivos,
+              on_click=limpar_lote_upload, args=(base, campos))
+
+
+def campo_senha_zip(rotulo, chave):
+    senha = st.text_input(rotulo, type="password", key=chave, autocomplete="off")
+    st.caption("Guarde a senha do ZIP em um local seguro. Ela será necessária para abrir o arquivo e não poderá ser recuperada pelo FormatLab.")
+    return senha
 
 
 def limpar_lote_imagens():
@@ -345,6 +352,9 @@ def limpar_lote_imagens():
     st.session_state["versao_upload_imagens"] = versao + 1
     st.session_state.pop("resultado_imagens", None)
     st.session_state.pop("assinatura_lote_imagens", None)
+    st.session_state.pop("assinatura_config_imagens", None)
+    st.session_state.pop("metadados_lote_imagens", None)
+    st.session_state.pop("detalhes_lote_imagens", None)
     st.session_state.pop("nome_img", None)
     st.session_state.pop("senha_img", None)
 
@@ -352,32 +362,53 @@ def limpar_lote_imagens():
 def aba_imagens():
     st.title("🖼️ Conversor de Imagens")
     st.markdown("Envie imagens, confira o formato detectado e escolha para qual formato deseja converter.")
-    arquivos = st.file_uploader(
-        "Arraste suas imagens aqui",
-        type=FORMATOS_IMAGEM,
-        accept_multiple_files=True,
-        key=f"upload_imagens_{st.session_state.get('versao_upload_imagens', 0)}",
-    )
+    with st.container(key="area_upload_imagens"):
+        arquivos = st.file_uploader(
+            "Arraste suas imagens aqui",
+            type=FORMATOS_IMAGEM,
+            accept_multiple_files=True,
+            key=f"upload_imagens_{st.session_state.get('versao_upload_imagens', 0)}",
+        )
     assinatura = tuple((a.file_id, a.name, a.size) for a in arquivos)
     if assinatura != st.session_state.get("assinatura_lote_imagens"):
         st.session_state.pop("resultado_imagens", None)
+        st.session_state.pop("metadados_lote_imagens", None)
         st.session_state["assinatura_lote_imagens"] = assinatura
-    st.button("🧹 Limpar lote de imagens", on_click=limpar_lote_imagens,
+    st.button("🧹 Limpar lote", on_click=limpar_lote_imagens,
               disabled=not arquivos, key="limpar_img")
     if arquivos:
         qtd = len(arquivos)
-        formatos_detectados = []
-        arquivos_validos = True
-        st.markdown("**Formato de origem detectado nos arquivos:**")
-        for arquivo in arquivos:
-            try:
-                formato_origem, numero_quadros = detectar_formato_imagem(arquivo)
-                formatos_detectados.append((formato_origem, numero_quadros))
-                st.write(f"{nome_seguro(arquivo.name)} — **{formato_origem}**")
-            except ValueError as erro:
-                arquivos_validos = False
-                formatos_detectados.append((None, 0))
-                st.error(str(erro))
+        if "metadados_lote_imagens" not in st.session_state:
+            metadados = []
+            for arquivo in arquivos:
+                try:
+                    formato, quadros = detectar_formato_imagem(arquivo)
+                    metadados.append((formato, quadros, None))
+                except ValueError as erro:
+                    metadados.append((None, 0, str(erro)))
+            st.session_state["metadados_lote_imagens"] = metadados
+        metadados = st.session_state["metadados_lote_imagens"]
+        formatos_detectados = [(formato, quadros) for formato, quadros, _ in metadados]
+        invalidos = sum(erro is not None for _, _, erro in metadados)
+        arquivos_validos = invalidos == 0
+        st.markdown(f"**Lote com {qtd} {'imagem' if qtd == 1 else 'imagens'}**")
+        detalhes = st.expander("Nomes e formatos das imagens", expanded=False,
+                               key="detalhes_lote_imagens", on_change="rerun")
+        if not detalhes.open:
+            st.markdown("""<style>
+              .st-key-area_upload_imagens [data-testid="stFileUploaderFile"] { display: none; }
+            </style>""", unsafe_allow_html=True)
+        if detalhes.open:
+            with detalhes:
+                st.dataframe([
+                    {"Arquivo": nome_seguro(arquivo.name), "Formato": formato or "Inválido"}
+                    for arquivo, (formato, _, _) in zip(arquivos, metadados)
+                ], hide_index=True, width="stretch", height=min(320, max(100, 35 * (qtd + 1))))
+                for _, _, erro in metadados:
+                    if erro:
+                        st.error(erro)
+        if invalidos:
+            st.error(f"{invalidos} arquivo(s) inválido(s). Abra a lista para conferir.")
 
         senha = ""
         bloquear = not arquivos_validos
@@ -390,14 +421,19 @@ def aba_imagens():
             )
             tipo_saida, extensao_saida = FORMATOS_SAIDA[formato_saida]
             perfil = "Equilibrado"
+            nitidez = False
             if tipo_saida != "PDF":
                 perfil = st.selectbox("Perfil de conversão", list(PERFIS), index=1, key="perfil_img")
-                st.caption("Rápido e Equilibrado usam JPEG e WebP com perdas. Máxima qualidade usa WebP sem perdas e pode demorar mais. Arquivos já no formato escolhido são preservados.")
+                st.caption("Rápido e Equilibrado usam JPEG e WebP com perdas. Máxima qualidade usa WebP sem perdas e pode demorar mais.")
+            if tipo_saida == "WEBP":
+                nitidez = st.checkbox("Aplicar nitidez leve ao WebP", key="nitidez_webp")
+                st.caption("Realça bordas sem mudar a resolução. WebP já existente será recodificado quando a nitidez estiver ativa.")
+            st.caption("Arquivos já no formato escolhido são preservados quando a nitidez está desligada.")
             if any(numero_quadros > 1 for _, numero_quadros in formatos_detectados):
                 st.warning("Arquivos animados ou com várias páginas serão convertidos usando apenas o primeiro quadro/página. Se mantiver o mesmo formato, o arquivo original será preservado.")
             if qtd > 1 and tipo_saida != "PDF":
                 st.warning("🔒 Senha obrigatória para o ZIP.")
-                senha = st.text_input("Senha do arquivo ZIP", type="password", key="senha_img")
+                senha = campo_senha_zip("Senha do arquivo ZIP", "senha_img")
                 if not senha:
                     st.error("Defina uma senha.")
                     bloquear = True
@@ -407,6 +443,10 @@ def aba_imagens():
                 else "meu_pacote_imagens"
             )
             nome_final = st.text_input("Nome do arquivo final", value=nome_sugerido, key="nome_img")
+        config = (tipo_saida, perfil, nitidez)
+        if config != st.session_state.get("assinatura_config_imagens"):
+            st.session_state.pop("resultado_imagens", None)
+            st.session_state["assinatura_config_imagens"] = config
         formatos_origem = sorted(
             {formato for formato, _ in formatos_detectados if formato}
         )
@@ -417,8 +457,8 @@ def aba_imagens():
                 f"Formato de saída: {formato_saida}"
             )
         if qtd > 10:
-            st.caption(f"Lote com {qtd} imagens. Durante o processamento, a barra mostrará uma estimativa do tempo restante.")
-        if st.button("🚀 Iniciar Processamento de Imagens", disabled=bloquear, key="btn_img"):
+            st.caption("Durante o processamento, a barra mostrará uma estimativa do tempo restante.")
+        if st.button("🚀 Iniciar Processamento de Imagens", type="primary", disabled=bloquear, key="btn_img"):
             st.session_state.pop("resultado_imagens", None)
             try:
                 inicio = time.monotonic()
@@ -438,8 +478,8 @@ def aba_imagens():
                         resultado = ("📥 Baixar PDF", dados, f"{nome_seguro(nome_final)}.pdf", "application/pdf")
                     elif qtd == 1:
                         origem, _, = formatos_detectados[0]
-                        dados = converter_imagem(arquivos[0], tipo_saida, perfil)
-                        if origem == tipo_saida:
+                        dados = converter_imagem(arquivos[0], tipo_saida, perfil, nitidez)
+                        if origem == tipo_saida and not nitidez:
                             st.info(
                                 "O arquivo já está nesse formato; mantive o original sem recomprimir."
                             )
@@ -447,7 +487,7 @@ def aba_imagens():
                                      f"{nome_seguro(nome_final)}.{extensao_saida}",
                                      "image/jpeg" if tipo_saida == "JPEG" else f"image/{extensao_saida}")
                     else:
-                        dados = processar_zip_imagens(arquivos, senha, tipo_saida, extensao_saida, perfil)
+                        dados = processar_zip_imagens(arquivos, senha, tipo_saida, extensao_saida, perfil, nitidez)
                         resultado = (f"📥 Baixar ZIP com arquivos {formato_saida}", dados,
                                      f"{nome_seguro(nome_final)}.zip", "application/zip")
                 st.session_state["resultado_imagens"] = (
@@ -461,7 +501,7 @@ def aba_imagens():
             resultado, duracao = st.session_state["resultado_imagens"]
             rotulo, dados, nome, mime = resultado
             st.success(f"Processamento concluído em {duracao}.")
-            st.download_button(rotulo, dados, nome, mime, key="dl_resultado_img", on_click="ignore")
+            st.download_button(rotulo, dados, nome, mime, type="primary", key="dl_resultado_img", on_click="ignore")
 
 
 def aba_renomear_imagens():
@@ -474,8 +514,9 @@ def aba_converter_videos():
         "Arraste seus vídeos aqui",
         type=EXTENSOES_VIDEO,
         accept_multiple_files=True,
-        key="upload_videos",
+        key=chave_upload_lote("upload_videos"),
     )
+    botao_limpar_lote("upload_videos", arquivos_vid, ("nome_vid", "senha_vid"))
     if arquivos_vid:
         qtd = len(arquivos_vid)
         senha_vid = ""
@@ -484,7 +525,7 @@ def aba_converter_videos():
             st.header("⚙️ Configurações de Vídeo")
             if qtd > 1:
                 st.warning("🔒 Senha obrigatória para o ZIP de vídeos.")
-                senha_vid = st.text_input("Senha para o ZIP de vídeos", type="password", key="senha_vid")
+                senha_vid = campo_senha_zip("Senha para o ZIP de vídeos", "senha_vid")
                 if not senha_vid:
                     st.error("Defina uma senha.")
                     bloquear_vid = True
@@ -494,7 +535,7 @@ def aba_converter_videos():
                 else "meu_pacote_videos"
             )
             nome_final_vid = st.text_input("Nome do arquivo final", value=nome_sugerido, key="nome_vid")
-        if st.button("🚀 Iniciar Conversão de Vídeos", disabled=bloquear_vid, key="btn_vid"):
+        if st.button("🚀 Iniciar Conversão de Vídeos", type="primary", disabled=bloquear_vid, key="btn_vid"):
             try:
                 with carregando("Processando vídeos. Arquivos grandes podem levar tempo…"):
                     if qtd == 1:
@@ -502,13 +543,13 @@ def aba_converter_videos():
                         st.success("✅ Conversão concluída!")
                         st.download_button(
                             "📥 Baixar MP4", dados, f"{nome_seguro(nome_final_vid)}.mp4",
-                            "video/mp4", key="dl_mp4",
+                            "video/mp4", type="primary", key="dl_mp4", on_click="ignore",
                         )
                     else:
                         dados = processar_zip_videos(arquivos_vid, senha_vid)
                         st.download_button(
                             "📥 Baixar ZIP de Vídeos", dados, f"{nome_seguro(nome_final_vid)}.zip",
-                            "application/zip", key="dl_zip_vid",
+                            "application/zip", type="primary", key="dl_zip_vid", on_click="ignore",
                         )
             except Exception as erro:
                 st.error(f"❌ Falha ao converter os vídeos: {erro}")
@@ -524,7 +565,9 @@ def formatar_bytes(tamanho):
 def aba_comprimir_videos():
     st.markdown("Reduza o tamanho de vídeos com opções de formato, qualidade e resolução.")
     arquivos = st.file_uploader("Envie os vídeos para comprimir", type=EXTENSOES_VIDEO,
-                                accept_multiple_files=True, key="upload_compressao_video")
+                                accept_multiple_files=True, key=chave_upload_lote("upload_compressao_video"))
+    botao_limpar_lote("upload_compressao_video", arquivos,
+                      ("resultado_compressao_video", "metadados_compressao_video", "senha_compressao_video"))
     if not arquivos:
         st.session_state.pop("resultado_compressao_video", None)
         st.session_state.pop("metadados_compressao_video", None)
@@ -560,7 +603,7 @@ def aba_comprimir_videos():
         st.warning("A estimativa não indica redução para este lote. Experimente uma resolução menor.")
     if len(arquivos) > 1:
         st.caption("O lote será entregue em um ZIP protegido por senha.")
-        senha = st.text_input("Senha do ZIP", type="password", key="senha_compressao_video")
+        senha = campo_senha_zip("Senha do ZIP", "senha_compressao_video")
     else:
         senha = ""
     assinatura = (ids, formato, qualidade, resolucao)
@@ -568,7 +611,7 @@ def aba_comprimir_videos():
     if anterior and anterior[0] != assinatura:
         st.session_state.pop("resultado_compressao_video", None)
 
-    if st.button("🚀 Comprimir vídeo" if len(arquivos) == 1 else "🚀 Comprimir vídeos",
+    if st.button("🚀 Comprimir vídeo" if len(arquivos) == 1 else "🚀 Comprimir vídeos", type="primary",
                  disabled=len(arquivos) > 1 and not senha, key="btn_comprimir_video"):
         st.session_state.pop("resultado_compressao_video", None)
         try:
@@ -604,7 +647,7 @@ def aba_comprimir_videos():
     if resultado and resultado[0] == assinatura:
         _, dados, nome, mime = resultado
         st.success(f"Compressão concluída · arquivo final {formatar_bytes(len(dados))}.")
-        st.download_button("📥 Baixar resultado", dados, nome, mime, key="dl_compressao_video", on_click="ignore")
+        st.download_button("📥 Baixar resultado", dados, nome, mime, type="primary", key="dl_compressao_video", on_click="ignore")
 
 
 def aba_videos():
@@ -618,30 +661,42 @@ def aba_videos():
 
 
 def aba_quadros():
-    st.title("📸 Extrair Quadros para JPG")
-    st.markdown("Transforme GIFs ou vídeos em imagens JPG.")
+    st.title("📸 Extrair Quadros")
+    st.markdown("Extraia imagens de GIFs ou vídeos na resolução original.")
     tipo_arquivo = st.radio(
         "Tipo de Arquivo", ["GIF (.gif)", "Vídeo (.mp4, .avi, .mkv, ...)"], key="tipo_quadro"
     )
     extensoes = ["gif"] if "GIF" in tipo_arquivo else EXTENSOES_VIDEO
     arquivo = st.file_uploader(
-        "Faça o upload", type=extensoes, accept_multiple_files=False, key="upload_quadros"
+        "Faça o upload", type=extensoes, accept_multiple_files=False, key=chave_upload_lote("upload_quadros")
     )
+    botao_limpar_lote("upload_quadros", arquivo, ("nome_quadro", "senha_q"))
     if arquivo:
         with st.sidebar:
             st.header("⚙️ Configurações de Extração")
-            if "GIF" in tipo_arquivo:
+            formato = st.selectbox("Formato da imagem", ["PNG", "JPG"], key="formato_quadro")
+            st.caption("PNG preserva os pixels decodificados. JPG usa qualidade máxima e pode perder detalhes.")
+            nitidez = st.checkbox("Aplicar nitidez leve", key="nitidez_quadro")
+            st.caption("A nitidez leve pode realçar bordas. O foco perdido no vídeo original não é recuperado.")
+            modo = st.radio(
+                "Modo de Download", ["Escolher um quadro", "Último da sequência", "Todos os quadros em ZIP"], key="modo_quadro"
+            )
+            intervalo, quadro_especifico, instante = 1, None, None
+            if modo == "Escolher um quadro":
+                if "GIF" in tipo_arquivo:
+                    quadro_especifico = st.number_input("Número do quadro (a partir de 0)", min_value=0, step=1)
+                else:
+                    instante = st.number_input("Instante do vídeo em segundos", min_value=0.0, value=0.0,
+                                               step=0.04, format="%.3f")
+            elif "GIF" in tipo_arquivo:
                 intervalo = st.slider("Extrair a cada quantos quadros?", 1, 10, 1, key="intervalo_gif")
             else:
                 intervalo = st.slider("Extrair a cada quantos segundos?", 1, 30, 1, key="intervalo_vid")
-            modo = st.radio(
-                "Modo de Download", ["Último quadro apenas", "Todos os quadros em ZIP"], key="modo_quadro"
-            )
             senha_quadros = ""
             bloquear_q = False
             if modo == "Todos os quadros em ZIP":
                 st.warning("🔒 Senha obrigatória para o ZIP.")
-                senha_quadros = st.text_input("Senha do ZIP", type="password", key="senha_q")
+                senha_quadros = campo_senha_zip("Senha do ZIP", "senha_q")
                 if not senha_quadros:
                     st.error("Defina uma senha.")
                     bloquear_q = True
@@ -650,29 +705,33 @@ def aba_quadros():
                 value=os.path.splitext(nome_seguro(arquivo.name))[0],
                 key="nome_quadro",
             )
-        if st.button("🚀 Extrair Quadros", disabled=bloquear_q, key="btn_quadro"):
+        if st.button("🚀 Extrair Quadros", type="primary", disabled=bloquear_q, key="btn_quadro"):
             try:
                 with carregando("Extraindo quadros…"):
                     if "GIF" in tipo_arquivo:
-                        quadros = extrair_quadros_gif(arquivo, intervalo)
+                        quadros = extrair_quadros_gif(arquivo, intervalo, formato, nitidez, quadro_especifico)
                     else:
-                        quadros = extrair_quadros_video(arquivo, intervalo)
+                        quadros = extrair_quadros_video(arquivo, intervalo, formato, nitidez, instante)
                 if not quadros:
                     st.warning("Nenhum quadro foi encontrado.")
                     return
                 st.success(f"✅ {len(quadros)} quadro(s) extraído(s)!")
                 base_segura = os.path.splitext(nome_seguro(nome_base, "quadro"))[0]
-                if modo == "Último quadro apenas":
+                if modo != "Todos os quadros em ZIP":
                     idx, dados = quadros[-1]
+                    extensao = formato.lower()
+                    indice = str(idx).replace(".", "-")
+                    st.image(dados, caption="Prévia do quadro extraído")
                     st.download_button(
-                        "📥 Baixar Último Quadro (JPG)", dados,
-                        f"{base_segura}_quadro_{idx}.jpg", "image/jpeg", key="dl_quadro",
+                        f"📥 Baixar quadro ({formato})", dados,
+                        f"{base_segura}_quadro_{indice}.{extensao}",
+                        "image/png" if formato == "PNG" else "image/jpeg", type="primary", key="dl_quadro", on_click="ignore",
                     )
                 else:
-                    dados = gerar_zip_quadros(quadros, senha_quadros, base_segura)
+                    dados = gerar_zip_quadros(quadros, senha_quadros, base_segura, formato)
                     st.download_button(
                         "📥 Baixar ZIP com Todos os Quadros", dados,
-                        f"{base_segura}_quadros.zip", "application/zip", key="dl_zip_quadro",
+                        f"{base_segura}_quadros.zip", "application/zip", type="primary", key="dl_zip_quadro", on_click="ignore",
                     )
             except Exception as erro:
                 st.error(f"❌ Erro no processamento: {erro}")

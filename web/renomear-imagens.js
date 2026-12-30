@@ -154,6 +154,8 @@
   clearButton.addEventListener("click", () => {
     selectedFiles = [];
     fileInput.value = "";
+    passwordInput.value = "";
+    baseInput.value = "print...01";
     setStatus("");
     updatePreview();
   });

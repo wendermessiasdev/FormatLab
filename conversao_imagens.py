@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pyzipper
 from PIL import Image, ImageOps, UnidentifiedImageError
+from ajustes_imagem import aplicar_nitidez_leve
 
 
 PERFIS = {
@@ -51,23 +52,46 @@ def imagem_para_rgb(imagem):
     return imagem.convert("RGB")
 
 
-def converter_bytes(dados, nome, formato_saida, perfil="Equilibrado"):
+def webp_animado_com_nitidez(original, config, perfil):
+    """Mantém os quadros e tempos de um WebP animado ao aplicar nitidez."""
+    quadros, duracoes = [], []
+    try:
+        for indice in range(original.n_frames):
+            original.seek(indice)
+            with ImageOps.exif_transpose(original) as quadro:
+                with quadro.convert("RGBA") as rgba:
+                    quadros.append(aplicar_nitidez_leve(rgba))
+            duracoes.append(original.info.get("duration", 0))
+        saida = io.BytesIO()
+        quadros[0].save(saida, format="WEBP", save_all=True, append_images=quadros[1:],
+                         duration=duracoes, loop=original.info.get("loop", 0),
+                         quality=config["webp"], lossless=perfil == "Máxima qualidade", method=config["metodo"])
+        return saida.getvalue()
+    finally:
+        for quadro in quadros:
+            quadro.close()
+
+
+def converter_bytes(dados, nome, formato_saida, perfil="Equilibrado", nitidez=False):
     """Cada tarefa abre sua própria imagem, sem compartilhar cursores de upload."""
     config = PERFIS[perfil]
     try:
         with Image.open(io.BytesIO(dados)) as original:
-            if original.format == formato_saida:
+            aplicar_nitidez = nitidez and formato_saida == "WEBP"
+            if original.format == formato_saida and not aplicar_nitidez:
                 # Verifica o arquivo preservado sem recodificá-lo.
                 original.verify()
                 return dados
+            if aplicar_nitidez and original.format == "WEBP" and getattr(original, "n_frames", 1) > 1:
+                return webp_animado_com_nitidez(original, config, perfil)
             dpi = original.info.get("dpi")
             with ImageOps.exif_transpose(original) as imagem:
                 opcoes = {"dpi": dpi} if dpi else {}
-                convertida = None
+                convertida = ajustada = None
                 try:
                     if formato_saida in ("JPEG", "BMP", "PDF"):
                         convertida = imagem_para_rgb(imagem)
-                    elif formato_saida == "WEBP" and imagem.mode not in ("RGB", "RGBA"):
+                    elif formato_saida == "WEBP" and (imagem.mode not in ("RGB", "RGBA") or "transparency" in imagem.info):
                         convertida = imagem.convert("RGBA" if "transparency" in imagem.info or imagem.mode == "LA" else "RGB")
                     elif formato_saida == "PNG" and imagem.mode == "CMYK":
                         convertida = imagem.convert("RGB")
@@ -78,17 +102,21 @@ def converter_bytes(dados, nome, formato_saida, perfil="Equilibrado"):
                         opcoes.update(quality=config["webp"], lossless=perfil == "Máxima qualidade", method=config["metodo"])
                     elif formato_saida == "PNG":
                         opcoes.update(compress_level=config["png"])
+                    if aplicar_nitidez:
+                        ajustada = aplicar_nitidez_leve(convertida if convertida is not None else imagem)
                     saida = io.BytesIO()
-                    (convertida if convertida is not None else imagem).save(saida, format=formato_saida, **opcoes)
+                    (ajustada if ajustada is not None else convertida if convertida is not None else imagem).save(saida, format=formato_saida, **opcoes)
                     return saida.getvalue()
                 finally:
+                    if ajustada is not None:
+                        ajustada.close()
                     if convertida is not None:
                         convertida.close()
     except (UnidentifiedImageError, OSError, ValueError) as erro:
         raise ValueError(f"Não foi possível converter '{nome_seguro(nome)}': {erro}") from erro
 
 
-def processar_lote(arquivos, senha, formato_saida, extensao_saida, perfil="Equilibrado", progresso=None):
+def processar_lote(arquivos, senha, formato_saida, extensao_saida, perfil="Equilibrado", progresso=None, nitidez=False):
     """Converte com poucas tarefas simultâneas e grava o ZIP na ordem de entrada."""
     if not senha:
         raise ValueError("Defina uma senha para o ZIP.")
@@ -108,7 +136,7 @@ def processar_lote(arquivos, senha, formato_saida, extensao_saida, perfil="Equil
             concluidos = 0
             while proximo < min(total, trabalhadores):
                 arquivo = arquivos[proximo]
-                pendentes[proximo] = executor.submit(converter_bytes, arquivo.getvalue(), arquivo.name, formato_saida, perfil)
+                pendentes[proximo] = executor.submit(converter_bytes, arquivo.getvalue(), arquivo.name, formato_saida, perfil, nitidez)
                 proximo += 1
             # Consome em ordem para limitar a memória e manter os nomes previsíveis.
             for indice, arquivo in enumerate(arquivos):
@@ -120,6 +148,6 @@ def processar_lote(arquivos, senha, formato_saida, extensao_saida, perfil="Equil
                     progresso(concluidos, total)
                 if proximo < total:
                     seguinte = arquivos[proximo]
-                    pendentes[proximo] = executor.submit(converter_bytes, seguinte.getvalue(), seguinte.name, formato_saida, perfil)
+                    pendentes[proximo] = executor.submit(converter_bytes, seguinte.getvalue(), seguinte.name, formato_saida, perfil, nitidez)
                     proximo += 1
     return buffer.getvalue()
